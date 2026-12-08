@@ -449,6 +449,12 @@ generate_baremetal_config() {
         # BAREMETAL_API_VIP is platform-level (used by both IPI and ABI in network.sh)
         [[ -z "${API_VIP}" ]] && die "api_vip is required in [baremetal_network] for baremetal deploy"
         [[ -z "${ISO_URL}" ]] && die "iso_url is required in [baremetal_network] for baremetal deploy"
+        # Normalize host-bit CIDRs (e.g. 192.168.1.10/24 → 192.168.1.0/24):
+        # dev-scripts network math (nth_ip etc.) expects a strict network.
+        if [[ -n "${MACHINE_NETWORK}" ]]; then
+            MACHINE_NETWORK=$(python3 -c "import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1], strict=False))" "${MACHINE_NETWORK}")
+        fi
+
         echo ""
         echo "# Baremetal network config"
         echo "export BAREMETAL_API_VIP=\"${API_VIP}\""
