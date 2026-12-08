@@ -69,12 +69,13 @@
         - 01-el9-openssl-pin-el10-guard.patch
         - 02-ilo-virtualmedia-boot-sequence.patch
         - 03-redfish-curl-retry.patch
+        - 04-dnsmasq-listen-external-ip.patch
 
     - name: Apply dev-scripts compatibility patches
       ansible.builtin.shell: |
         set -euo pipefail
         cd "{{ dev_scripts_path }}"
-        for p in 01-el9-openssl-pin-el10-guard.patch 02-ilo-virtualmedia-boot-sequence.patch 03-redfish-curl-retry.patch; do
+        for p in 01-el9-openssl-pin-el10-guard.patch 02-ilo-virtualmedia-boot-sequence.patch 03-redfish-curl-retry.patch 04-dnsmasq-listen-external-ip.patch; do
           if git apply --check -p1 "$p" 2>/dev/null; then
             git apply -p1 "$p"
             echo "CHANGED: applied $p"

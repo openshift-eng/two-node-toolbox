@@ -1,0 +1,24 @@
+From: two-node-toolbox <noreply@anthropic.com>
+Subject: [PATCH 4/4] dnsmasq: also listen on the provisioning host external IP
+
+NetworkManager's dnsmasq only binds loopback by default, so baremetal
+nodes that use PROVISIONING_HOST_EXTERNAL_IP as their DNS server get
+their queries rejected by the host firewall (nothing listening on the
+external address). Also listen on the provisioning host external IP.
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+---
+--- a/network.sh
++++ b/network.sh
+@@ -324,6 +324,11 @@ function configure_dnsmasq() {
+   add_dnsmasq_multi_entry "ingressvip" "${ingressVips}"
+
+   echo "listen-address=::1" | sudo tee -a "${PATH_CONF_DNSMASQ}"
++  # Also listen on the provisioning host external IP: baremetal nodes use it
++  # as their DNS server, and NM's dnsmasq would otherwise only bind loopback.
++  if [[ -n "${PROVISIONING_HOST_EXTERNAL_IP:-}" ]]; then
++      echo "listen-address=${PROVISIONING_HOST_EXTERNAL_IP}" | sudo tee -a "${PATH_CONF_DNSMASQ}"
++  fi
+
+   # Risk reduction for CVE-2020-25684, CVE-2020-25685, and CVE-2020-25686
+   # See: https://access.redhat.com/security/vulnerabilities/RHSB-2021-001
