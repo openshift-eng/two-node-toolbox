@@ -41,6 +41,7 @@ declare -a NODE_IPS=()
 MACHINE_NETWORK=""
 API_VIP=""
 INGRESS_VIP=""
+PROVISIONING_HOST_IP=""
 ISO_URL=""
 
 # Group defaults
@@ -147,10 +148,11 @@ parse_inventory() {
             key="${line%%=*}"
             val="${line#*=}"
             case "${key}" in
-                machine_network) MACHINE_NETWORK="${val}" ;;
-                api_vip)         API_VIP="${val}" ;;
-                ingress_vip)     INGRESS_VIP="${val}" ;;
-                iso_url)         ISO_URL="${val}" ;;
+                machine_network)        MACHINE_NETWORK="${val}" ;;
+                api_vip)                API_VIP="${val}" ;;
+                ingress_vip)            INGRESS_VIP="${val}" ;;
+                provisioning_host_ip)   PROVISIONING_HOST_IP="${val}" ;;
+                iso_url)                ISO_URL="${val}" ;;
             esac
             continue
         fi
@@ -452,6 +454,12 @@ generate_baremetal_config() {
         echo "export BAREMETAL_API_VIP=\"${API_VIP}\""
         echo "export AGENT_BAREMETAL_ISO_SERVER=\"${ISO_URL}\""
         [[ -n "${MACHINE_NETWORK}" ]] && echo "export EXTERNAL_SUBNET_V4=\"${MACHINE_NETWORK}\""
+        # dev-scripts derives PROVISIONING_HOST_EXTERNAL_IP as the first IP of the
+        # subnet and anchors the node gateway/DNS, installer proxy and mirror to it.
+        # On a lab network where the hypervisor holds a different static IP, the
+        # nodes would otherwise point at a nonexistent gateway (e.g. 10.18.35.1)
+        # and stall early in boot with no services listening.
+        [[ -n "${PROVISIONING_HOST_IP}" ]] && echo "export PROVISIONING_HOST_EXTERNAL_IP=\"${PROVISIONING_HOST_IP}\""
         [[ -n "${INGRESS_VIP}" ]] && echo "export BAREMETAL_INGRESS_VIP=\"${INGRESS_VIP}\""
 
         # AGENT_BAREMETAL_MACS is required — agent-config needs data NIC MACs for hostname mapping
