@@ -1,14 +1,15 @@
 From: two-node-toolbox <noreply@anthropic.com>
-Subject: [PATCH 3/3] Retry transient Redfish failures in redfish_curl
+Subject: [PATCH 3/4] Retry transient Redfish failures in redfish_curl
 
 HPE iLO occasionally stalls on Redfish requests for ~20s (observed on
 DL320 Gen11 after repeated virtual media operations), failing the whole
 agent_create_cluster run on a single transient BMC hiccup. Retry all
 transient failures (timeouts, connection resets, refused connections)
-up to 3 times before giving up; VirtualMedia actions are idempotent, so
-replay is safe.
+up to 3 times before giving up. Replayed reset requests that iLO
+rejects are handled statefully by the redfish_reset helper from patch
+02, so replay is safe.
 
-Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+Applies on top of patch 02. Target: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
 ---
 --- a/agent/06_agent_create_cluster.sh
 +++ b/agent/06_agent_create_cluster.sh
@@ -21,4 +22,4 @@ Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
 +        -u "${user}":"${password}" -k -H 'Content-Type: application/json' "$url" "$@"
  }
  
- # Mounts the agent ISO via Redfish VirtualMedia on each baremetal node.
+ # iLO returns 400 when the requested reset transition already happened
