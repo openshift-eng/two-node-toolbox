@@ -429,7 +429,11 @@ generate_baremetal_config() {
         echo "export MANAGE_BR_BRIDGE=n"
         echo "export MANAGE_PRO_BRIDGE=n"
         echo "export MANAGE_INT_BRIDGE=n"
-        echo "export AGENT_E2E_TEST_SCENARIO=\"TNF_IPV4_DHCP\""
+        # TNF_IPV4 (no _DHCP suffix): _DHCP sets NETWORKING_MODE=DHCP, which makes
+        # the agent nmstate render dhcp:true while the rendezvousIP stays pinned to
+        # the static AGENT_BAREMETAL_IPS — the nodes then DHCP to arbitrary
+        # addresses and the installer can never reach the rendezvous host.
+        echo "export AGENT_E2E_TEST_SCENARIO=\"TNF_IPV4\""
 
         # AGENT_BAREMETAL_IPS is required — dev-scripts agent pipeline needs node IPs
         local ip_list=""
