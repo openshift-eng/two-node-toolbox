@@ -489,6 +489,32 @@ main() {
         [[ -z "${NODE_IPS[$i]}" ]] && die "Node '${NODE_NAMES[$i]}': node_ip is required"
     done
 
+    # node_ip must be inside machine_network: the data NIC gets a static
+    # node_ip and keepalived plumbs the VIPs on that same NIC, so a node_ip
+    # outside the machine network strands the bootstrap (VIP unreachable).
+    if [[ -n "${MACHINE_NETWORK}" ]]; then
+        for ((i = 0; i < ${#NODE_NAMES[@]}; i++)); do
+            if ! python3 - "${NODE_IPS[$i]}" "${MACHINE_NETWORK}" <<'PYEOF'
+import ipaddress, sys
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2]) else 1)
+PYEOF
+            then
+                die "Node '${NODE_NAMES[$i]}': node_ip ${NODE_IPS[$i]} is outside machine_network ${MACHINE_NETWORK} (node_ip is the OS data-NIC address, NOT the BMC address)"
+            fi
+        done
+        if [[ -n "${API_VIP}" ]]; then
+            if ! python3 - "${API_VIP}" "${MACHINE_NETWORK}" <<'PYEOF'
+import ipaddress, sys
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2]) else 1)
+PYEOF
+            then
+                die "api_vip ${API_VIP} is outside machine_network ${MACHINE_NETWORK}"
+            fi
+        fi
+    else
+        echo "  WARNING: machine_network not set in [baremetal_network]; skipping node_ip subnet check" >&2
+    fi
+
     # BMC verification
     if ! ${SKIP_VERIFY}; then
         verify_all_bmcs

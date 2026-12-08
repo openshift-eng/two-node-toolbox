@@ -1,0 +1,23 @@
+From: two-node-toolbox <noreply@anthropic.com>
+Subject: [PATCH 3/3] Retry transient Redfish failures in redfish_curl
+
+HPE iLO occasionally stalls on Redfish requests for ~20s (observed on
+DL320 Gen11 after repeated virtual media operations), failing the whole
+agent_create_cluster run on a single transient BMC hiccup. Retry
+transient curl failures (timeouts, connection resets) up to 3 times
+before giving up.
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+---
+--- a/agent/06_agent_create_cluster.sh
++++ b/agent/06_agent_create_cluster.sh
+@@ -166,7 +166,8 @@ function attach_agent_iso() {
+ function redfish_curl() {
+     local user="$1" password="$2" url="$3"
+     shift 3
+-    curl -sf -u "${user}":"${password}" -k -H 'Content-Type: application/json' "$url" "$@"
++    curl -sf --retry 3 --retry-delay 5 --retry-connrefused \
++        -u "${user}":"${password}" -k -H 'Content-Type: application/json' "$url" "$@"
+ }
+ 
+ # Mounts the agent ISO via Redfish VirtualMedia on each baremetal node.
