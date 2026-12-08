@@ -508,7 +508,7 @@ main() {
         for ((i = 0; i < ${#NODE_NAMES[@]}; i++)); do
             if ! python3 - "${NODE_IPS[$i]}" "${MACHINE_NETWORK}" <<'PYEOF'
 import ipaddress, sys
-sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2]) else 1)
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
 PYEOF
             then
                 die "Node '${NODE_NAMES[$i]}': node_ip ${NODE_IPS[$i]} is outside machine_network ${MACHINE_NETWORK} (node_ip is the OS data-NIC address, NOT the BMC address)"
@@ -517,7 +517,7 @@ PYEOF
         if [[ -n "${API_VIP}" ]]; then
             if ! python3 - "${API_VIP}" "${MACHINE_NETWORK}" <<'PYEOF'
 import ipaddress, sys
-sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2]) else 1)
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
 PYEOF
             then
                 die "api_vip ${API_VIP} is outside machine_network ${MACHINE_NETWORK}"

@@ -74,7 +74,6 @@
     - name: Apply dev-scripts compatibility patches
       ansible.builtin.shell: |
         set -euo pipefail
-        cd "{{ dev_scripts_path }}"
         for p in 01-el9-openssl-pin-el10-guard.patch 02-ilo-virtualmedia-boot-sequence.patch 03-redfish-curl-retry.patch 04-dnsmasq-listen-external-ip.patch; do
           if git apply --check -p1 "$p" 2>/dev/null; then
             git apply -p1 "$p"
@@ -89,6 +88,8 @@
           targets=$(grep '^+++ b/' "$p" | cut -d' ' -f2 | sed 's|^b/||')
           git update-index --skip-worktree -- $targets 2>/dev/null || true
         done
+      args:
+        chdir: "{{ dev_scripts_path }}"
       register: ds_patch_result
       changed_when: "'CHANGED' in ds_patch_result.stdout"
 
