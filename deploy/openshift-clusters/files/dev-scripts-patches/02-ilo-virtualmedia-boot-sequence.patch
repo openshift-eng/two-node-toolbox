@@ -1,0 +1,40 @@
+From: two-node-toolbox <noreply@anthropic.com>
+Subject: [PATCH 2/2] Fix VirtualMedia boot sequence for HPE iLO BMCs
+
+HPE iLO (e.g. DL320 Gen11) enforces two constraints the current
+mount_agent_iso_baremetal sequence violates:
+  - boot-settings PATCHes are rejected while the host is in POST
+    (iLO.2.37.UnableToModifyDuringSystemPOST)
+  - ForceRestart is rejected when the system is powered off
+
+Force the node off before PATCHing the one-time boot override, then
+power it on with ResetType "On" instead of "ForceRestart".
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+---
+--- a/agent/06_agent_create_cluster.sh
++++ b/agent/06_agent_create_cluster.sh
+@@ -226,11 +226,22 @@
+             echo "WARNING: VirtualMedia reports Inserted=${inserted} for ${node_name}"
+         fi
+
++        # iLO rejects boot-settings changes while the host is in POST:
++        # force the node off first so the PATCH below is accepted.
++        local power_state
++        power_state=$(redfish_curl "$user" "$password" "$systemurl" | jq -r .PowerState)
++        if [[ "$power_state" != "Off" ]]; then
++            redfish_curl "$user" "$password" "$systemurl/Actions/ComputerSystem.Reset" \
++                -d '{"ResetType": "ForceOff"}'
++            sleep 5
++        fi
++
+         redfish_curl "$user" "$password" "$systemurl" -X PATCH \
+             -d '{"Boot": {"BootSourceOverrideTarget": "Cd", "BootSourceOverrideEnabled": "Once"}}'
+
++        # Power on (ForceRestart is rejected by iLO when the system is off)
+         redfish_curl "$user" "$password" "$systemurl/Actions/ComputerSystem.Reset" \
+-            -d '{"ResetType": "ForceRestart"}'
++            -d '{"ResetType": "On"}'
+
+         echo "Node ${node_name} booting from ISO"
+     done

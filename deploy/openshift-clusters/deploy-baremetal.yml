@@ -56,6 +56,40 @@
         repo: "{{ dev_scripts_src_repo }}"
         version: "{{ dev_scripts_branch }}"
 
+    # --- Compatibility patches for the current baremetal hardware ---
+    # RHEL 10 hypervisor + HPE iLO BMCs (edge-hpe-dl320). Applied after every
+    # checkout and marked skip-worktree so the next checkout stays clean.
+    # Drop these when the fixes land in dev_scripts_branch upstream.
+    - name: Copy dev-scripts compatibility patches
+      ansible.builtin.copy:
+        src: "files/dev-scripts-patches/{{ item }}"
+        dest: "{{ dev_scripts_path }}/{{ item }}"
+        mode: "0644"
+      loop:
+        - 01-el9-openssl-pin-el10-guard.patch
+        - 02-ilo-virtualmedia-boot-sequence.patch
+
+    - name: Apply dev-scripts compatibility patches
+      ansible.builtin.shell: |
+        set -euo pipefail
+        cd "{{ dev_scripts_path }}"
+        for p in 01-el9-openssl-pin-el10-guard.patch 02-ilo-virtualmedia-boot-sequence.patch; do
+          if git apply --check -p1 "$p" 2>/dev/null; then
+            git apply -p1 "$p"
+            echo "CHANGED: applied $p"
+          elif git apply --reverse --check -p1 "$p" 2>/dev/null; then
+            echo "OK: $p already applied"
+          else
+            echo "ERROR: $p does not apply to the current dev-scripts tree" >&2
+            exit 1
+          fi
+          # Hide the modification from git so the next checkout (force=no) passes
+          targets=$(grep '^+++ b/' "$p" | cut -d' ' -f2 | sed 's|^b/||')
+          git update-index --skip-worktree -- $targets 2>/dev/null || true
+        done
+      register: ds_patch_result
+      changed_when: "'CHANGED' in ds_patch_result.stdout"
+
     # --- Validation, config deploy, pull-secret (reused from install-dev role) ---
     - name: Validate and deploy config + pull-secret
       ansible.builtin.include_role:
