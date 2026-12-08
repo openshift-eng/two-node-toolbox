@@ -42,8 +42,12 @@
     - name: Resolve dev-scripts defaults
       ansible.builtin.set_fact:
         dev_scripts_path: "{{ dev_scripts_path | default('openshift-metal3/dev-scripts') }}"
-        dev_scripts_src_repo: "{{ dev_scripts_src_repo | default('https://github.com/openshift-metal3/dev-scripts') }}"
-        dev_scripts_branch: "{{ dev_scripts_branch | default('master') }}"
+        # Default to the fonta-rh fork: the standalone-metal ABI flow (and the
+        # compatibility patches applied below) only exist on this branch — it
+        # has not been merged to openshift-metal3/dev-scripts master. Point
+        # dev_scripts_src_repo/branch back at master once that lands upstream.
+        dev_scripts_src_repo: "{{ dev_scripts_src_repo | default('https://github.com/fonta-rh/dev-scripts') }}"
+        dev_scripts_branch: "{{ dev_scripts_branch | default('ocpedge-2775-baremetal-deploy') }}"
 
     - name: Setup git identity on provisioning host
       ansible.builtin.include_role:
