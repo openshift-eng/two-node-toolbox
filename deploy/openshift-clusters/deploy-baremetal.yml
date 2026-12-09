@@ -74,6 +74,7 @@
         - 02-ilo-virtualmedia-boot-sequence.patch
         - 03-redfish-curl-retry.patch
         - 04-dnsmasq-listen-external-ip.patch
+        - legacy-state-hashes.txt
 
     - name: Apply dev-scripts compatibility patches
       ansible.builtin.shell: |
@@ -104,16 +105,25 @@
         }
 
         if ! apply_all; then
-          # The tree most likely carries an older revision of the drifting
-          # patch (patch content changed between toolbox versions). Reset ONLY
-          # that patch's target files — unrelated local edits in other files
-          # are preserved — after backing the originals up, then retry once.
-          # Drift that survives the retry is unrecognized and fails the task.
+          # The tree may carry an older revision of the drifting patch (patch
+          # content changed between toolbox versions). Only migrate when each
+          # drifted target matches a RECORDED earlier patch-set state (see
+          # legacy-state-hashes.txt); anything else is unrecognized drift and
+          # fails the task rather than being silently reset. Reset ONLY the
+          # drifting patch's target files — unrelated local edits in other
+          # files are preserved — after backing the originals up.
           drift_targets=$(grep '^+++ b/' "${DRIFT_PATCH}" | cut -d' ' -f2 | sed 's|^b/||' || true)
           if [[ -z "${drift_targets}" ]]; then
             echo "ERROR: ${DRIFT_PATCH} has no target files — unrecognized drift, failing" >&2
             exit 1
           fi
+          for f in ${drift_targets}; do
+            current_hash=$(sha256sum "${f}" | cut -d' ' -f1)
+            if ! grep -q "^${current_hash}  ${f}\$" legacy-state-hashes.txt; then
+              echo "ERROR: unrecognized drift in ${f} (sha256 ${current_hash}) — content matches no known earlier patch-set state; refusing to reset. Fix the drift manually or extend legacy-state-hashes.txt." >&2
+              exit 1
+            fi
+          done
           backup_dir=$(mktemp -d /tmp/dev-scripts-patch-backup.XXXXXX)
           echo "MIGRATING: resetting ${DRIFT_PATCH} targets (${drift_targets}) to pristine; originals backed up in ${backup_dir}" >&2
           for f in ${drift_targets}; do
