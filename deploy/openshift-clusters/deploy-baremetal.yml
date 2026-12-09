@@ -79,16 +79,22 @@
       ansible.builtin.shell: |
         set -euo pipefail
         PATCHES="01-el9-openssl-pin-el10-guard.patch 02-ilo-virtualmedia-boot-sequence.patch 03-redfish-curl-retry.patch 04-dnsmasq-listen-external-ip.patch"
+        DRIFT_PATCH=""
 
         apply_all() {
+          local p targets
           for p in ${PATCHES}; do
             if git apply --check -p1 "$p" 2>/dev/null; then
-              git apply -p1 "$p"
+              # || return 1: apply_all runs in a condition context where
+              # set -e is suspended, so an apply failure must propagate
+              # explicitly or the task would report success without the patch
+              git apply -p1 "$p" || { DRIFT_PATCH="$p"; return 1; }
               echo "CHANGED: applied $p"
             elif git apply --reverse --check -p1 "$p" 2>/dev/null; then
               echo "OK: $p already applied"
             else
               echo "DRIFT: $p neither applies nor reverse-checks" >&2
+              DRIFT_PATCH="$p"
               return 1
             fi
             # Hide the modification from git so the next checkout (force=no) passes
@@ -98,14 +104,22 @@
         }
 
         if ! apply_all; then
-          # The tree most likely carries an older revision of the patch set
-          # (a patch file changed content between toolbox versions). Reset
-          # every file the patch set touches to its pristine checkout state
-          # and re-apply from scratch.
-          echo "MIGRATING: resetting patched files to pristine and re-applying patch set" >&2
-          all_targets=$(grep -h '^+++ b/' ${PATCHES} | cut -d' ' -f2 | sed 's|^b/||' | sort -u)
-          for f in ${all_targets}; do
-            git update-index --no-skip-worktree -- "$f" 2>/dev/null || true
+          # The tree most likely carries an older revision of the drifting
+          # patch (patch content changed between toolbox versions). Reset ONLY
+          # that patch's target files — unrelated local edits in other files
+          # are preserved — after backing the originals up, then retry once.
+          # Drift that survives the retry is unrecognized and fails the task.
+          drift_targets=$(grep '^+++ b/' "${DRIFT_PATCH}" | cut -d' ' -f2 | sed 's|^b/||' || true)
+          if [[ -z "${drift_targets}" ]]; then
+            echo "ERROR: ${DRIFT_PATCH} has no target files — unrecognized drift, failing" >&2
+            exit 1
+          fi
+          backup_dir=$(mktemp -d /tmp/dev-scripts-patch-backup.XXXXXX)
+          echo "MIGRATING: resetting ${DRIFT_PATCH} targets (${drift_targets}) to pristine; originals backed up in ${backup_dir}" >&2
+          for f in ${drift_targets}; do
+            mkdir -p "${backup_dir}/$(dirname "${f}")"
+            cp "${f}" "${backup_dir}/${f}"
+            git update-index --no-skip-worktree -- "${f}" 2>/dev/null || true
             git show "HEAD:${f}" > "${f}"
           done
           apply_all
