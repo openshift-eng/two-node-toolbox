@@ -104,14 +104,20 @@
           done
         }
 
-        if ! apply_all; then
-          # The tree may carry an older revision of the drifting patch (patch
-          # content changed between toolbox versions). Only migrate when each
-          # drifted target matches a RECORDED earlier patch-set state (see
-          # legacy-state-hashes.txt); anything else is unrecognized drift and
-          # fails the task rather than being silently reset. Reset ONLY the
-          # drifting patch's target files — unrelated local edits in other
-          # files are preserved — after backing the originals up.
+        # The tree may carry older revisions of several patches at once (patch
+        # content changed between toolbox versions). Each loop iteration
+        # recognizes and resets ONE drifting patch's targets — only when they
+        # match a RECORDED earlier patch-set state (see
+        # legacy-state-hashes.txt); anything else is unrecognized drift and
+        # fails the task rather than being silently reset — so a tree with
+        # multiple legacy states converges in a single run.
+        migration_attempt=0
+        until apply_all; do
+          migration_attempt=$((migration_attempt + 1))
+          if [[ "${migration_attempt}" -gt 4 ]]; then
+            echo "ERROR: patch migration did not converge after ${migration_attempt} attempts" >&2
+            exit 1
+          fi
           drift_targets=$(grep '^+++ b/' "${DRIFT_PATCH}" | cut -d' ' -f2 | sed 's|^b/||' || true)
           if [[ -z "${drift_targets}" ]]; then
             echo "ERROR: ${DRIFT_PATCH} has no target files — unrecognized drift, failing" >&2
@@ -132,8 +138,7 @@
             git update-index --no-skip-worktree -- "${f}" 2>/dev/null || true
             git show "HEAD:${f}" > "${f}"
           done
-          apply_all
-        fi
+        done
       args:
         chdir: "{{ dev_scripts_path }}"
       register: ds_patch_result
