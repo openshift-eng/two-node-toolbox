@@ -12,3 +12,7 @@
 7a32071d53bcc58a479008692d9d258aa304851e8c69eb068159246f1be0c0dc  agent/06_agent_create_cluster.sh
 094a9c253bef265d03a9a9b2e7750871bf978d0d99cebbe845d3045001a458b6  agent/06_agent_create_cluster.sh
 73070a55b0791fac293e7599002ee9273916538d049b92adf70a75fad6ca4558  agent/06_agent_create_cluster.sh
+#
+# network.sh:
+# - toolbox patch 04 v1 (unconditional listen-address, pre NODES_PLATFORM gate)
+14c1a35017150995891960fc9f54a58aa76bb840c8999d4e42d2912565ec1f9d  network.sh

@@ -1,24 +1,32 @@
 From: two-node-toolbox <noreply@anthropic.com>
-Subject: [PATCH 4/4] dnsmasq: also listen on the provisioning host external IP
+Subject: [PATCH 4/4] dnsmasq: listen on the provisioning host external IP for baremetal
 
 NetworkManager's dnsmasq only binds loopback by default, so baremetal
 nodes that use PROVISIONING_HOST_EXTERNAL_IP as their DNS server get
 their queries rejected by the host firewall (nothing listening on the
-external address). Also listen on the provisioning host external IP.
+external address).
 
-Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+Only add the listener for NODES_PLATFORM=baremetal: in the libvirt flow
+the managed network's own dnsmasq already serves DNS on
+PROVISIONING_HOST_EXTERNAL_IP (192.168.111.1 by default), and a second
+listener on the same address and port would fail with
+"Address already in use" depending on start order.
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy (and mainline master)
 ---
 --- a/network.sh
 +++ b/network.sh
-@@ -324,6 +324,11 @@ function configure_dnsmasq() {
+@@ -324,6 +324,13 @@ function configure_dnsmasq() {
    add_dnsmasq_multi_entry "ingressvip" "${ingressVips}"
-
+ 
    echo "listen-address=::1" | sudo tee -a "${PATH_CONF_DNSMASQ}"
-+  # Also listen on the provisioning host external IP: baremetal nodes use it
-+  # as their DNS server, and NM's dnsmasq would otherwise only bind loopback.
-+  if [[ -n "${PROVISIONING_HOST_EXTERNAL_IP:-}" ]]; then
++  # Baremetal nodes use the provisioning host as their DNS server, and NM's
++  # dnsmasq only binds loopback by default. In the libvirt flow the managed
++  # network's own dnsmasq already serves PROVISIONING_HOST_EXTERNAL_IP, so
++  # only add the listener for baremetal to avoid a port-53 conflict.
++  if [[ "${NODES_PLATFORM:-}" == "baremetal" ]]; then
 +      echo "listen-address=${PROVISIONING_HOST_EXTERNAL_IP}" | sudo tee -a "${PATH_CONF_DNSMASQ}"
 +  fi
-
+ 
    # Risk reduction for CVE-2020-25684, CVE-2020-25685, and CVE-2020-25686
    # See: https://access.redhat.com/security/vulnerabilities/RHSB-2021-001
