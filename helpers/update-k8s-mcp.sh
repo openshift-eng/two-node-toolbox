@@ -24,11 +24,18 @@ target=${1:-$REPO_ROOT/deploy/openshift-clusters/proxy.env}
 target=$(realpath "$target")
 
 # proxy.env exports KUBECONFIG and the proxy vars; read them in a subshell.
-eval "$(
+# Start from a clean environment so values exported in the caller's shell cannot
+# stand in for ones proxy.env fails to set, and check each one explicitly.
+CLUSTER_VARS=$(
+  unset KUBECONFIG HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy
   # shellcheck disable=SC1090
-  source "$target" >/dev/null
+  source "$target" >/dev/null || { echo "failed to source $target" >&2; exit 1; }
+  : "${KUBECONFIG:?$target does not set KUBECONFIG}"
+  : "${HTTPS_PROXY:?$target does not set HTTPS_PROXY}"
+  : "${NO_PROXY:?$target does not set NO_PROXY}"
   printf 'KUBECONFIG_PATH=%q CLUSTER_PROXY=%q MCP_NO_PROXY=%q\n' "$KUBECONFIG" "$HTTPS_PROXY" "$NO_PROXY"
-)"
+)
+eval "$CLUSTER_VARS"
 [[ -f $KUBECONFIG_PATH ]] || { echo "kubeconfig missing: $KUBECONFIG_PATH" >&2; exit 1; }
 
 mkdir -p "$(dirname "$CONFIG")"
@@ -56,13 +63,24 @@ fi
 # npx must reach the npm registry directly; the cluster proxy returns 403 for it.
 MCP_NO_PROXY="$MCP_NO_PROXY,npmjs.org,registry.npmjs.org"
 
+register() {
+  claude mcp add "$1" -s user \
+    -e KUBECONFIG="$KUBECONFIG_PATH" \
+    -e HTTP_PROXY="$CLUSTER_PROXY" -e HTTPS_PROXY="$CLUSTER_PROXY" \
+    -e http_proxy="$CLUSTER_PROXY" -e https_proxy="$CLUSTER_PROXY" \
+    -e NO_PROXY="$MCP_NO_PROXY" -e no_proxy="$MCP_NO_PROXY" \
+    -- npx -y kubernetes-mcp-server@latest --config "$CONFIG" >/dev/null
+}
+
+# Stage the new entry under a scratch name first: if the add fails, the existing
+# registration is still in place. The CLI has no way to read an entry back for a restore.
+STAGING=$NAME-staging
+claude mcp remove "$STAGING" -s user >/dev/null 2>&1 || true
+register "$STAGING" || { echo "claude mcp add failed; existing '$NAME' entry left unchanged" >&2; exit 1; }
+claude mcp remove "$STAGING" -s user >/dev/null
+
 claude mcp remove "$NAME" -s user >/dev/null 2>&1 || true
-claude mcp add "$NAME" -s user \
-  -e KUBECONFIG="$KUBECONFIG_PATH" \
-  -e HTTP_PROXY="$CLUSTER_PROXY" -e HTTPS_PROXY="$CLUSTER_PROXY" \
-  -e http_proxy="$CLUSTER_PROXY" -e https_proxy="$CLUSTER_PROXY" \
-  -e NO_PROXY="$MCP_NO_PROXY" -e no_proxy="$MCP_NO_PROXY" \
-  -- npx -y kubernetes-mcp-server@latest --config "$CONFIG" >/dev/null
+register "$NAME"
 
 # A local- or project-scope entry takes precedence over this user-scope one.
 if ! claude mcp get "$NAME" 2>/dev/null | grep -q 'Scope: User config'; then
