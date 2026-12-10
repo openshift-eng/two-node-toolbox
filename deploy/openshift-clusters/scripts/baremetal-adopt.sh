@@ -41,6 +41,7 @@ declare -a NODE_IPS=()
 MACHINE_NETWORK=""
 API_VIP=""
 INGRESS_VIP=""
+PROVISIONING_HOST_IP=""
 ISO_URL=""
 
 # Group defaults
@@ -147,10 +148,11 @@ parse_inventory() {
             key="${line%%=*}"
             val="${line#*=}"
             case "${key}" in
-                machine_network) MACHINE_NETWORK="${val}" ;;
-                api_vip)         API_VIP="${val}" ;;
-                ingress_vip)     INGRESS_VIP="${val}" ;;
-                iso_url)         ISO_URL="${val}" ;;
+                machine_network)        MACHINE_NETWORK="${val}" ;;
+                api_vip)                API_VIP="${val}" ;;
+                ingress_vip)            INGRESS_VIP="${val}" ;;
+                provisioning_host_ip)   PROVISIONING_HOST_IP="${val}" ;;
+                iso_url)                ISO_URL="${val}" ;;
             esac
             continue
         fi
@@ -429,7 +431,11 @@ generate_baremetal_config() {
         echo "export MANAGE_BR_BRIDGE=n"
         echo "export MANAGE_PRO_BRIDGE=n"
         echo "export MANAGE_INT_BRIDGE=n"
-        echo "export AGENT_E2E_TEST_SCENARIO=\"TNF_IPV4_DHCP\""
+        # TNF_IPV4 (no _DHCP suffix): _DHCP sets NETWORKING_MODE=DHCP, which makes
+        # the agent nmstate render dhcp:true while the rendezvousIP stays pinned to
+        # the static AGENT_BAREMETAL_IPS — the nodes then DHCP to arbitrary
+        # addresses and the installer can never reach the rendezvous host.
+        echo "export AGENT_E2E_TEST_SCENARIO=\"TNF_IPV4\""
 
         # AGENT_BAREMETAL_IPS is required — dev-scripts agent pipeline needs node IPs
         local ip_list=""
@@ -443,11 +449,23 @@ generate_baremetal_config() {
         # BAREMETAL_API_VIP is platform-level (used by both IPI and ABI in network.sh)
         [[ -z "${API_VIP}" ]] && die "api_vip is required in [baremetal_network] for baremetal deploy"
         [[ -z "${ISO_URL}" ]] && die "iso_url is required in [baremetal_network] for baremetal deploy"
+        # Normalize host-bit CIDRs (e.g. 192.168.1.10/24 → 192.168.1.0/24):
+        # dev-scripts network math (nth_ip etc.) expects a strict network.
+        if [[ -n "${MACHINE_NETWORK}" ]]; then
+            MACHINE_NETWORK=$(python3 -c "import ipaddress,sys; print(ipaddress.ip_network(sys.argv[1], strict=False))" "${MACHINE_NETWORK}")
+        fi
+
         echo ""
         echo "# Baremetal network config"
         echo "export BAREMETAL_API_VIP=\"${API_VIP}\""
         echo "export AGENT_BAREMETAL_ISO_SERVER=\"${ISO_URL}\""
         [[ -n "${MACHINE_NETWORK}" ]] && echo "export EXTERNAL_SUBNET_V4=\"${MACHINE_NETWORK}\""
+        # dev-scripts derives PROVISIONING_HOST_EXTERNAL_IP as the first IP of the
+        # subnet and anchors the node gateway/DNS, installer proxy and mirror to it.
+        # On a lab network where the hypervisor holds a different static IP, the
+        # nodes would otherwise point at a nonexistent gateway (e.g. 10.18.35.1)
+        # and stall early in boot with no services listening.
+        [[ -n "${PROVISIONING_HOST_IP}" ]] && echo "export PROVISIONING_HOST_EXTERNAL_IP=\"${PROVISIONING_HOST_IP}\""
         [[ -n "${INGRESS_VIP}" ]] && echo "export BAREMETAL_INGRESS_VIP=\"${INGRESS_VIP}\""
 
         # AGENT_BAREMETAL_MACS is required — agent-config needs data NIC MACs for hostname mapping
@@ -488,6 +506,32 @@ main() {
         [[ -z "${NODE_DATA_MACS[$i]}" ]] && die "Node '${NODE_NAMES[$i]}': data_mac is required"
         [[ -z "${NODE_IPS[$i]}" ]] && die "Node '${NODE_NAMES[$i]}': node_ip is required"
     done
+
+    # node_ip must be inside machine_network: the data NIC gets a static
+    # node_ip and keepalived plumbs the VIPs on that same NIC, so a node_ip
+    # outside the machine network strands the bootstrap (VIP unreachable).
+    if [[ -n "${MACHINE_NETWORK}" ]]; then
+        for ((i = 0; i < ${#NODE_NAMES[@]}; i++)); do
+            if ! python3 - "${NODE_IPS[$i]}" "${MACHINE_NETWORK}" <<'PYEOF'
+import ipaddress, sys
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
+PYEOF
+            then
+                die "Node '${NODE_NAMES[$i]}': node_ip ${NODE_IPS[$i]} is outside machine_network ${MACHINE_NETWORK} (node_ip is the OS data-NIC address, NOT the BMC address)"
+            fi
+        done
+        if [[ -n "${API_VIP}" ]]; then
+            if ! python3 - "${API_VIP}" "${MACHINE_NETWORK}" <<'PYEOF'
+import ipaddress, sys
+sys.exit(0 if ipaddress.ip_address(sys.argv[1]) in ipaddress.ip_network(sys.argv[2], strict=False) else 1)
+PYEOF
+            then
+                die "api_vip ${API_VIP} is outside machine_network ${MACHINE_NETWORK}"
+            fi
+        fi
+    else
+        echo "  WARNING: machine_network not set in [baremetal_network]; skipping node_ip subnet check" >&2
+    fi
 
     # BMC verification
     if ! ${SKIP_VERIFY}; then

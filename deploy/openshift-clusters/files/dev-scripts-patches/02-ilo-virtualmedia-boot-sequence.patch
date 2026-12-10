@@ -1,0 +1,65 @@
+From: two-node-toolbox <noreply@anthropic.com>
+Subject: [PATCH 2/4] Fix VirtualMedia boot sequence for HPE iLO BMCs; tolerate replayed resets
+
+HPE iLO (observed on DL320 Gen11) enforces constraints the current
+mount_agent_iso_baremetal sequence violates:
+- boot-settings PATCHes are rejected while the host is in POST
+  (iLO.2.37.UnableToModifyDuringSystemPOST)
+- ForceRestart is rejected when the system is powered off
+- a reset request for a transition that already happened (e.g. a
+  replayed request after a lost response) returns 400 without
+  re-executing the action
+
+Force the node off before PATCHing the one-time boot override, power it
+on with ResetType "On", and route both resets through a state-aware
+redfish_reset helper that treats a rejected reset as success when the
+power state already matches the intent.
+
+Verified on the lab iLO: replayed ForceOff on an off system and
+replayed On on an on system both return HTTP 400 with the state
+unchanged; the helper converts that into a success.
+
+Context is intentionally minimal so this patch reverse-checks against
+a tree that also carries patch 03 (the playbook's drift detection
+relies on that).
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+---
+--- a/agent/06_agent_create_cluster.sh
++++ b/agent/06_agent_create_cluster.sh
+@@ -171,2 +171,16 @@ function redfish_curl() {
+ 
++# iLO returns 400 when the requested reset transition already happened
++# (e.g. a replayed request after a lost response); it does not re-execute
++# the action. Verify the resulting power state instead of failing on the
++# rejected replay.
++function redfish_reset() {
++    local user="$1" password="$2" systemurl="$3" reset_type="$4" want_state="$5"
++    if ! redfish_curl "$user" "$password" "$systemurl/Actions/ComputerSystem.Reset" \
++            -d "{\"ResetType\": \"${reset_type}\"}"; then
++        local current_state
++        current_state=$(redfish_curl "$user" "$password" "$systemurl" | jq -r .PowerState)
++        [[ "${current_state}" == "${want_state}" ]] || return 1
++    fi
++}
++
+ # Mounts the agent ISO via Redfish VirtualMedia on each baremetal node.
+@@ -228,2 +242,11 @@ function mount_agent_iso_baremetal() {
+ 
++        # iLO rejects boot-settings changes while the host is in POST:
++        # force the node off first so the PATCH below is accepted.
++        local power_state
++        power_state=$(redfish_curl "$user" "$password" "$systemurl" | jq -r .PowerState)
++        if [[ "$power_state" != "Off" ]]; then
++            redfish_reset "$user" "$password" "$systemurl" ForceOff Off
++            sleep 5
++        fi
++
+         redfish_curl "$user" "$password" "$systemurl" -X PATCH \
+@@ -231,4 +254,4 @@ function mount_agent_iso_baremetal() {
+ 
+-        redfish_curl "$user" "$password" "$systemurl/Actions/ComputerSystem.Reset" \
+-            -d '{"ResetType": "ForceRestart"}'
++        # Power on (ForceRestart is rejected by iLO when the system is off)
++        redfish_reset "$user" "$password" "$systemurl" On On
+ 

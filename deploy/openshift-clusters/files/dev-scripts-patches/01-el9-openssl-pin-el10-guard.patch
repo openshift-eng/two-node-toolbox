@@ -1,0 +1,29 @@
+From: two-node-toolbox <noreply@anthropic.com>
+Subject: [PATCH 1/2] Guard el9 openssl version pin so it is skipped on RHEL 10
+
+The openssl 3.5.5-3.el9 pin (workaround for a Python/OpenSSL
+regression) is required on RHEL 9 hypervisors (OCP <= 4.22) but does
+not exist in RHEL 10 repositories (OCP 5.0+), where the regression is
+already fixed. Gate the pin on the host's OS version so both hypervisor
+generations keep working.
+
+Applies to: fonta-rh/dev-scripts ocpedge-2775-baremetal-deploy
+---
+--- a/01_install_requirements.sh
++++ b/01_install_requirements.sh
+@@ -53,9 +53,12 @@
+ _YUM_RETRY_BACKOFF=15
+
+ # TODO: remove once Python fixed OpenSSL regression
+-sudo dnf install -y --allowerasing openssl-3.5.5-3.el9 openssl-devel-3.5.5-3.el9 openssl-libs-3.5.5-3.el9
+-sudo dnf install -y python3-dnf-plugin-versionlock
+-sudo dnf versionlock add openssl openssl-libs openssl-devel
++# (el9-only pin: el10 ships a fixed openssl and has no el9 packages)
++if [ "$(awk -F= '/^VERSION_ID/{gsub(/"/,"");print $2}' /etc/os-release | cut -d. -f1)" -lt 10 ]; then
++    sudo dnf install -y --allowerasing openssl-3.5.5-3.el9 openssl-devel-3.5.5-3.el9 openssl-libs-3.5.5-3.el9
++    sudo dnf install -y python3-dnf-plugin-versionlock
++    sudo dnf versionlock add openssl openssl-libs openssl-devel
++fi
+
+ attempt=1
+ while (( attempt <= MAX_RETRIES )); do
