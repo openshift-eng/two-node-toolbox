@@ -76,6 +76,9 @@
         - 04-dnsmasq-listen-external-ip.patch
         - legacy-state-hashes.txt
 
+    # NOTE: ansible splits this shell block as module args at load time —
+    # keep quote characters balanced across the whole script, comments included;
+    # a stray apostrophe breaks playbook loading.
     - name: Apply dev-scripts compatibility patches
       ansible.builtin.shell: |
         set -euo pipefail
@@ -106,7 +109,7 @@
 
         # The tree may carry older revisions of several patches at once (patch
         # content changed between toolbox versions). Each loop iteration
-        # recognizes and resets ONE drifting patch's targets — only when they
+        # recognizes and resets the targets of ONE drifting patch — only when they
         # match a RECORDED earlier patch-set state (see
         # legacy-state-hashes.txt); anything else is unrecognized drift and
         # fails the task rather than being silently reset — so a tree with
