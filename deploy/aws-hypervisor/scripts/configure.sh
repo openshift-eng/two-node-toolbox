@@ -15,8 +15,11 @@ function get_ocp_version() {
             *)  default_version="4.22" ;;
         esac
     fi
-    if latest_ga_ocp_version="$(curl -sL https://sippy.dptools.openshift.org/api/releases | jq -re '.ga_dates | to_entries | max_by(.value) | .key')";
-    then
+    if latest_ga_ocp_version="$(curl -sL https://sippy.dptools.openshift.org/api/releases | jq -re '
+        .ga_dates | to_entries
+        | map(select(.key | test("^[0-9]+[.][0-9]+$")))
+        | max_by(.value) | .key
+    ')"; then
         echo "${latest_ga_ocp_version:-$default_version}"
     else
         echo "$default_version"
